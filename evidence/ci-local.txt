@@ -1,0 +1,27 @@
+$ docker run --rm rhysd/actionlint:1.7.7 (repository mounted at /repo)
+actionlint: exit 0
+
+PostgreSQL service: postgres (PostgreSQL) 16.13 (healthy)
+v20.20.2
+added 104 packages in 2s
+> devops-final@1.0.0 lint
+> eslint .
+> devops-final@1.0.0 test
+> node --test --test-reporter=spec
+✔ GET / returns the project title (45.548837ms)
+✔ GET /health returns the JSON status (5.540442ms)
+✔ unknown paths and unsupported methods return 404 and 405 (7.863494ms)
+✔ Prometheus exports runtime metrics and counts completed requests (17.635456ms)
+✔ PostgreSQL 16 accepts an SQL query (30.830403ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 227.219925
+
+$ docker compose exec -T prometheus promtool check config /etc/prometheus/prometheus.yml
+Checking /etc/prometheus/prometheus.yml
+ SUCCESS: /etc/prometheus/prometheus.yml is valid prometheus config file syntax

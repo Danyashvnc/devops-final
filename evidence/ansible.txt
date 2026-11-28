@@ -1,0 +1,15 @@
+PS> ./ansible/deploy-desktop.ps1
+TASK [Run docker compose up -d and wait for healthy services] ******************
+ok: [localhost]
+TASK [Report services created, recreated or started] ***************************
+changed: [localhost]
+PLAY RECAP *********************************************************************
+localhost                  : ok=10   changed=4    unreachable=0    failed=0    skipped=8    rescued=0    ignored=0
+
+PS> ./ansible/deploy-desktop.ps1
+TASK [Run docker compose up -d and wait for healthy services] ******************
+ok: [localhost]
+TASK [Report services created, recreated or started] ***************************
+ok: [localhost]
+PLAY RECAP *********************************************************************
+localhost                  : ok=10   changed=0    unreachable=0    failed=0    skipped=8    rescued=0    ignored=0

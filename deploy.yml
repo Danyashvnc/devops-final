@@ -1,0 +1,140 @@
+---
+- name: Deploy DevOps Final on localhost
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+  vars:
+    deploy_dir: /opt/devops-final
+    app_image: ""
+  tasks:
+    - name: Check Docker Engine
+      ansible.builtin.command: docker info --format '{{ "{{.ServerVersion}}" }}'
+      register: engine
+      changed_when: false
+      failed_when: false
+
+    - name: Check for a local Docker daemon
+      ansible.builtin.command: dockerd --version
+      register: dockerd
+      changed_when: false
+      failed_when: false
+
+    - name: Check the Compose plugin
+      ansible.builtin.command: docker compose version
+      register: compose
+      changed_when: false
+      failed_when: false
+
+    - name: Install missing Docker components
+      when: (engine.rc != 0 and dockerd.rc != 0) or compose.rc != 0
+      block:
+        - name: Check Linux distribution
+          ansible.builtin.assert:
+            that: ansible_facts.distribution in ['Debian', 'Ubuntu']
+            fail_msg: Automatic Docker installation supports Debian and Ubuntu.
+
+        - name: Install CA certificates
+          ansible.builtin.apt:
+            name: ca-certificates
+            update_cache: true
+            cache_valid_time: 3600
+
+        - name: Create the APT keyring directory
+          ansible.builtin.file:
+            path: /etc/apt/keyrings
+            state: directory
+            mode: "0755"
+
+        - name: Add the Docker repository signing key
+          ansible.builtin.get_url:
+            url: "https://download.docker.com/linux/{{ ansible_facts.distribution | lower }}/gpg"
+            dest: /etc/apt/keyrings/docker.asc
+            mode: "0644"
+
+        - name: Read the APT architecture
+          ansible.builtin.command: dpkg --print-architecture
+          register: apt_arch
+          changed_when: false
+
+        - name: Configure the signed Docker package repository
+          ansible.builtin.copy:
+            dest: /etc/apt/sources.list.d/docker-final.list
+            mode: "0644"
+            content: |
+              deb [arch={{ apt_arch.stdout }} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/{{ ansible_facts.distribution | lower }} {{ ansible_facts.distribution_release }} stable
+
+        - name: Install Docker Engine and plugins
+          ansible.builtin.apt:
+            update_cache: true
+            name: >-
+              {{ ['docker-compose-plugin', 'docker-buildx-plugin'] +
+                 (['docker-ce', 'docker-ce-cli', 'containerd.io'] if engine.rc != 0 and dockerd.rc != 0 else []) }}
+            state: present
+
+    - name: Start Docker if stopped
+      when: engine.rc != 0
+      block:
+        - name: Check the daemon after package installation
+          ansible.builtin.command: docker info --format '{{ "{{.ServerVersion}}" }}'
+          register: installed_engine
+          changed_when: false
+          failed_when: false
+
+        - name: Start the Docker service
+          ansible.builtin.service:
+            name: docker
+            state: started
+            enabled: true
+          when: installed_engine.rc != 0
+
+    - name: Create deployment directories
+      ansible.builtin.file:
+        path: "{{ deploy_dir }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: ['.', 'src', 'grafana']
+
+    - name: Copy Compose and monitoring configuration
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ deploy_dir }}/{{ item }}"
+        mode: "0644"
+      loop: ['docker-compose.yml', 'prometheus.yml', 'grafana/datasource.yml', 'grafana/dashboard-provider.yml', 'grafana/overview.json']
+
+    - name: Copy files for docker build
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ deploy_dir }}/{{ item }}"
+        mode: "0644"
+        directory_mode: "0755"
+      loop: ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'src/']
+      when: not app_image
+
+    - name: Deploy the Compose stack
+      environment:
+        APP_IMAGE: "{{ app_image | default('devops-final-app:local', true) }}"
+        APP_PULL_POLICY: "{{ image_pull_policy | default('always' if app_image else 'never') }}"
+        BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+        PROMETHEUS_CONFIG_REVISION: "{{ lookup('file', 'prometheus.yml') | hash('sha256') }}"
+        GRAFANA_CONFIG_REVISION: "{{ lookup('file', 'grafana/datasource.yml', 'grafana/dashboard-provider.yml', 'grafana/overview.json') | hash('sha256') }}"
+      module_defaults:
+        ansible.builtin.command:
+          chdir: "{{ deploy_dir }}"
+      vars:
+        snapshot_cmd: docker compose ps --all --no-trunc --format '{{ "{{.Service}} {{.ID}} {{.State}}" }}'
+      block:
+        - name: Record container IDs and states before applying
+          ansible.builtin.command: "{{ snapshot_cmd }}"
+          register: before
+          changed_when: false
+
+        - name: Run docker compose up -d and wait for healthy services
+          ansible.builtin.command: "docker compose up -d --wait --wait-timeout 180 {{ '--no-build' if app_image else '--build' }}"
+          register: compose_up
+          changed_when: false
+
+        - name: Report services created, recreated or started
+          ansible.builtin.command: "{{ snapshot_cmd }}"
+          register: after
+          changed_when: (before.stdout_lines | sort) != (after.stdout_lines | sort)

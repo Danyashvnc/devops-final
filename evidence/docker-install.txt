@@ -1,0 +1,25 @@
+Debian test container without Docker packages; Docker Desktop provides the daemon.
+First run: ansible-playbook -i localhost, -c local deploy.yml
+
+TASK [Add the Docker repository signing key] ***********************************
+changed: [localhost]
+TASK [Configure the signed Docker package repository] **************************
+changed: [localhost]
+TASK [Install Docker Engine and plugins] ***************************************
+changed: [localhost]
+TASK [Check the daemon after package installation] *****************************
+ok: [localhost]
+TASK [Run docker compose up -d and wait for healthy services] ******************
+ok: [localhost]
+PLAY RECAP *********************************************************************
+localhost                  : ok=18   changed=4    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0
+
+$ dpkg-query -W docker-ce docker-ce-cli docker-compose-plugin docker-buildx-plugin
+docker-buildx-plugin	0.39.1-1~debian.13~trixie
+docker-ce	5:29.10.1-1~debian.13~trixie
+docker-ce-cli	5:29.10.1-1~debian.13~trixie
+docker-compose-plugin	5.8.1-1~debian.13~trixie
+
+Second run, same container and playbook:
+PLAY RECAP *********************************************************************
+localhost                  : ok=10   changed=0    unreachable=0    failed=0    skipped=9    rescued=0    ignored=0
